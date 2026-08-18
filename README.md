@@ -4,9 +4,7 @@
 
 ---
 
-## 1. Network Architecture & Overview
 
-![Architecture](./imgs/fig2.png)
 
 Skin lesion boundaries in dermoscopic images are often ambiguous, irregular, and low-contrast. LB-UNet addresses this by:
 1. **Group Shuffle Attention (GSA)**: Splits feature channels into sub-groups, applies spatial & channel attention, and performs channel shuffling to exchange cross-channel context with minimal parameters.
