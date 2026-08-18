@@ -1,12 +1,13 @@
-from torch.utils.data import Dataset
-import numpy as np
 import os
+import sys
+import numpy as np
 from PIL import Image
+from torch.utils.data import Dataset
 
 
 class NPY_datasets(Dataset):
     def __init__(self, path_Data, config, train=True):
-        super(NPY_datasets, self)
+        super().__init__()
         self.status = train
         if train:
             images_list = os.listdir(path_Data+'train/images/')
@@ -57,7 +58,7 @@ class NPY_datasets(Dataset):
     
 class Test_datasets(Dataset):
     def __init__(self, path_Data, config):
-        super(Test_datasets, self)
+        super().__init__()
         images_list = os.listdir(path_Data+'test/images/')
         masks_list = os.listdir(path_Data+'test/masks/')
         images_list = sorted(images_list)

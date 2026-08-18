@@ -12,7 +12,6 @@ import logging.handlers
 from matplotlib import pyplot as plt
 import matplotlib
 matplotlib.use('Agg') 
-from sklearn.metrics import confusion_matrix
 
 
 def set_seed(seed):
@@ -42,6 +41,7 @@ def get_logger(name, log_dir):
 
     logger = logging.getLogger(name)
     logger.setLevel(logging.INFO)
+    logger.handlers.clear()
 
     info_name = os.path.join(log_dir, '{}.info.log'.format(name))
     info_handler = logging.handlers.TimedRotatingFileHandler(info_name,
@@ -53,7 +53,6 @@ def get_logger(name, log_dir):
                                   datefmt='%Y-%m-%d %H:%M:%S')
 
     info_handler.setFormatter(formatter)
-
     logger.addHandler(info_handler)
 
     return logger
@@ -70,6 +69,26 @@ def log_config_info(config, logger):
             log_info = f'{k}: {v},'
             logger.info(log_info)
 
+
+def compute_metrics(y_true, y_pred, threshold=0.5):
+    """
+    Fast vectorized evaluation metrics.
+    """
+    y_pred_b = (y_pred >= threshold).astype(np.uint8)
+    y_true_b = (y_true >= 0.5).astype(np.uint8)
+
+    tp = int(np.sum((y_pred_b == 1) & (y_true_b == 1)))
+    tn = int(np.sum((y_pred_b == 0) & (y_true_b == 0)))
+    fp = int(np.sum((y_pred_b == 1) & (y_true_b == 0)))
+    fn = int(np.sum((y_pred_b == 0) & (y_true_b == 1)))
+
+    total = tp + tn + fp + fn
+    accuracy = float(tp + tn) / float(total) if total > 0 else 0.0
+    sensitivity = float(tp) / float(tp + fn) if (tp + fn) > 0 else 0.0
+    specificity = float(tn) / float(tn + fp) if (tn + fp) > 0 else 0.0
+    dice = float(2 * tp) / float(2 * tp + fp + fn) if (2 * tp + fp + fn) > 0 else 0.0
+
+    return accuracy, sensitivity, specificity, dice
 
 
 def get_optimizer(config, model):
@@ -152,7 +171,7 @@ def get_optimizer(config, model):
             dampening = config.dampening,
             nesterov = config.nesterov
         )
-    else: # default opt is SGD
+    else:
         return torch.optim.SGD(
             model.parameters(),
             lr = 0.01,
@@ -212,82 +231,85 @@ def get_scheduler(config, optimizer):
             last_epoch = config.last_epoch
         )
     elif config.sch == 'WP_MultiStepLR':
-        lr_func = lambda epoch: epoch / config.warm_up_epochs if epoch <= config.warm_up_epochs else config.gamma**len(
+        lr_func = lambda epoch: max(1e-4, epoch / config.warm_up_epochs) if epoch <= config.warm_up_epochs else config.gamma**len(
                 [m for m in config.milestones if m <= epoch])
         scheduler = torch.optim.lr_scheduler.LambdaLR(optimizer, lr_lambda=lr_func)
     elif config.sch == 'WP_CosineLR':
-        lr_func = lambda epoch: epoch / config.warm_up_epochs if epoch <= config.warm_up_epochs else 0.5 * (
-                math.cos((epoch - config.warm_up_epochs) / (config.epochs - config.warm_up_epochs) * math.pi) + 1)
+        lr_func = lambda epoch: max(1e-4, (epoch + 1) / config.warm_up_epochs) if (epoch + 1) <= config.warm_up_epochs else 0.5 * (
+                math.cos((epoch + 1 - config.warm_up_epochs) / max(1, config.epochs - config.warm_up_epochs) * math.pi) + 1)
         scheduler = torch.optim.lr_scheduler.LambdaLR(optimizer, lr_lambda=lr_func)
 
     return scheduler
 
 
-
 def save_imgs(img, msk, msk_pred, key_points, gt_pre, id, save_path, datasets, threshold=0.5, test_data_name=None):
-    if os.path.exists(save_path + str(id) +'.png'):
+    if test_data_name is not None:
+        save_path = save_path + test_data_name + '_'
+    os.makedirs(save_path, exist_ok=True)
+    save_file = os.path.join(save_path, str(id) + '.png')
+    if os.path.exists(save_file):
         return
-    img = img.squeeze(0).permute(1,2,0).detach().cpu().numpy()
+    if isinstance(img, torch.Tensor):
+        img = img.squeeze(0).permute(1,2,0).detach().cpu().numpy()
     img = img / 255. if img.max() > 1.1 else img
-    # kp1, kp2, kp3, kp4, kp5, kp6, kp7, kp8, kp9, kp10, kp11, kp12 = key_points
-    # gt1, gt2, gt3, gt4, gt5 = gt_pre
-    if datasets == 'retinal':
-        msk = np.squeeze(msk, axis=0)
-        msk_pred = np.squeeze(msk_pred, axis=0)
-    else:
-        msk = np.where(np.squeeze(msk, axis=0) > 0.5, 1, 0)
-        msk_pred = np.where(np.squeeze(msk_pred, axis=0) > threshold, 1, 0)
-        # kp1 = kp1.squeeze(0).permute(1,2,0).detach().cpu().numpy()
-        # gt = gt.squeeze(0).permute(1,2,0).detach().cpu().numpy()
-        # kp = (kp > threshold)
-        # gt = (gt > threshold)
 
-    plt.figure(figsize=(100,100))
+    if datasets == 'retinal':
+        msk = np.squeeze(msk, axis=0) if msk.ndim == 3 else msk
+        msk_pred = np.squeeze(msk_pred, axis=0) if msk_pred.ndim == 3 else msk_pred
+    else:
+        msk = np.where(np.squeeze(msk) > 0.5, 1, 0)
+        msk_pred = np.where(np.squeeze(msk_pred) > threshold, 1, 0)
+
+    plt.figure(figsize=(15, 10))
 
     plt.subplot(3,5,1)
-    plt.imshow(img)
+    plt.imshow(np.clip(img, 0, 1))
+    plt.title('Image')
     plt.axis('off')
 
     plt.subplot(3,5,2)
-    plt.imshow(msk, cmap= 'gray')
+    plt.imshow(msk, cmap='gray')
+    plt.title('Ground Truth')
     plt.axis('off')
 
     plt.subplot(3,5,3)
-    plt.imshow(msk_pred, cmap = 'gray')
+    plt.imshow(msk_pred, cmap='gray')
+    plt.title(f'Prediction (> {threshold})')
     plt.axis('off')
 
-    for i in range(3):
+    for i in range(min(3, len(key_points))):
         kp = key_points[i]
-        kp = kp.squeeze(0).permute(1,2,0).detach().cpu().numpy()
+        if isinstance(kp, torch.Tensor):
+            kp = kp.squeeze(0).permute(1,2,0).detach().cpu().numpy()
         plt.subplot(3,5,i+6)
-        plt.imshow(kp, cmap = 'gray')
+        plt.imshow(np.squeeze(kp), cmap='gray')
+        plt.title(f'Boundary {i+1}')
         plt.axis('off')
 
-    for i in range(5):
+    for i in range(min(5, len(gt_pre))):
         gt = gt_pre[i]
-        gt = gt.squeeze(0).permute(1,2,0).detach().cpu().numpy()
+        if isinstance(gt, torch.Tensor):
+            gt = gt.squeeze(0).permute(1,2,0).detach().cpu().numpy()
         plt.subplot(3,5,i+11)
-        plt.imshow(gt, cmap = 'gray')
+        plt.imshow(np.squeeze(gt), cmap='gray')
+        plt.title(f'Deep Sup {i+1}')
         plt.axis('off')
 
-    if test_data_name is not None:
-        save_path = save_path + test_data_name + '_'
-    if not os.path.exists(save_path):
-        os.mkdir(save_path)
-    plt.savefig(save_path + str(id) +'.png')
+    plt.tight_layout()
+    plt.savefig(save_file, bbox_inches='tight', dpi=150)
     plt.close()
-    
+
+
 class BCELoss(nn.Module):
     def __init__(self):
         super(BCELoss, self).__init__()
-        self.bceloss = nn.BCELoss()
 
     def forward(self, pred, target):
         size = pred.size(0)
-        pred_ = pred.view(size, -1)
-        target_ = target.view(size, -1)
-
-        return self.bceloss(pred_, target_)
+        pred_ = torch.clamp(pred.view(size, -1), 1e-7, 1.0 - 1e-7).float()
+        target_ = target.view(size, -1).float()
+        # Direct float32 stable BCE computation compatible with AMP autocast
+        return -(target_ * torch.log(pred_) + (1.0 - target_) * torch.log(1.0 - pred_)).mean()
 
 
 class DiceLoss(nn.Module):
@@ -295,14 +317,14 @@ class DiceLoss(nn.Module):
         super(DiceLoss, self).__init__()
 
     def forward(self, pred, target):
-        smooth = 1
+        smooth = 1.0
         size = pred.size(0)
 
-        pred_ = pred.view(size, -1)
-        target_ = target.view(size, -1)
+        pred_ = pred.view(size, -1).float()
+        target_ = target.view(size, -1).float()
         intersection = pred_ * target_
-        dice_score = (2 * intersection.sum(1) + smooth)/(pred_.sum(1) + target_.sum(1) + smooth)
-        dice_loss = 1 - dice_score.sum()/size
+        dice_score = (2.0 * intersection.sum(1) + smooth) / (pred_.sum(1) + target_.sum(1) + smooth)
+        dice_loss = 1.0 - dice_score.sum() / size
 
         return dice_loss
 
@@ -321,7 +343,7 @@ class BceDiceLoss(nn.Module):
 
         loss = self.wd * diceloss + self.wb * bceloss
         return loss
-    
+
 
 class GT_BceDiceLoss(nn.Module):
     def __init__(self, wb=1, wd=1):
@@ -338,18 +360,17 @@ class GT_BceDiceLoss(nn.Module):
         return bcediceloss + gt_loss + boundary_loss
 
 
-
 class myToTensor:
     def __init__(self):
         pass
     def __call__(self, data):
         if len(data) == 3:
             image, mask, points = data
-            return torch.tensor(image).permute(2,0,1), torch.tensor(mask).permute(2,0,1), torch.tensor(points).permute(2,0,1)
+            return torch.tensor(image).permute(2,0,1).float(), torch.tensor(mask).permute(2,0,1).float(), torch.tensor(points).permute(2,0,1).float()
         else: 
             image, mask = data
-            return torch.tensor(image).permute(2,0,1), torch.tensor(mask).permute(2,0,1)
-       
+            return torch.tensor(image).permute(2,0,1).float(), torch.tensor(mask).permute(2,0,1).float()
+
 
 class myResize:
     def __init__(self, size_h=256, size_w=256):
@@ -358,53 +379,54 @@ class myResize:
     def __call__(self, data):
         if len(data) == 3:
             image, mask, points = data
-            return TF.resize(image, [self.size_h, self.size_w]), TF.resize(mask, [self.size_h, self.size_w]), TF.resize(points, [self.size_h, self.size_w])
+            return TF.resize(image, [self.size_h, self.size_w], interpolation=TF.InterpolationMode.BILINEAR), TF.resize(mask, [self.size_h, self.size_w], interpolation=TF.InterpolationMode.NEAREST), TF.resize(points, [self.size_h, self.size_w], interpolation=TF.InterpolationMode.NEAREST)
         else: 
             image, mask = data
-            return TF.resize(image, [self.size_h, self.size_w]), TF.resize(mask, [self.size_h, self.size_w])
-       
+            return TF.resize(image, [self.size_h, self.size_w], interpolation=TF.InterpolationMode.BILINEAR), TF.resize(mask, [self.size_h, self.size_w], interpolation=TF.InterpolationMode.NEAREST)
+
 
 class myRandomHorizontalFlip:
     def __init__(self, p=0.5):
         self.p = p
     def __call__(self, data):
-        if len(data) == 3:
-            image, mask, points = data
-            if random.random() < self.p: return TF.hflip(image), TF.hflip(mask), TF.hflip(points)
-            else: return image, mask, points
-        else: 
-            image, mask = data
-            if random.random() < self.p: return TF.hflip(image), TF.hflip(mask)
-            else: return image, mask
-            
+        if random.random() < self.p:
+            if len(data) == 3:
+                image, mask, points = data
+                return TF.hflip(image), TF.hflip(mask), TF.hflip(points)
+            else:
+                image, mask = data
+                return TF.hflip(image), TF.hflip(mask)
+        return data
+
 
 class myRandomVerticalFlip:
     def __init__(self, p=0.5):
         self.p = p
     def __call__(self, data):
-        if len(data) == 3:
-            image, mask, points = data
-            if random.random() < self.p: return TF.vflip(image), TF.vflip(mask), TF.vflip(points)
-            else: return image, mask, points
-        else: 
-            image, mask = data
-            if random.random() < self.p: return TF.vflip(image), TF.vflip(mask)
-            else: return image, mask
+        if random.random() < self.p:
+            if len(data) == 3:
+                image, mask, points = data
+                return TF.vflip(image), TF.vflip(mask), TF.vflip(points)
+            else:
+                image, mask = data
+                return TF.vflip(image), TF.vflip(mask)
+        return data
 
 
 class myRandomRotation:
-    def __init__(self, p=0.5, degree=[0,360]):
-        self.angle = random.uniform(degree[0], degree[1])
+    def __init__(self, p=0.5, degree=[0, 360]):
         self.p = p
+        self.degree = degree
     def __call__(self, data):
-        if len(data) == 3:
-            image, mask, points = data
-            if random.random() < self.p: return TF.rotate(image,self.angle), TF.rotate(mask,self.angle), TF.rotate(points,self.angle)
-            else: return image, mask, points
-        else: 
-            image, mask = data
-            if random.random() < self.p: return TF.rotate(image,self.angle), TF.rotate(mask,self.angle)
-            else: return image, mask 
+        if random.random() < self.p:
+            angle = random.uniform(self.degree[0], self.degree[1])
+            if len(data) == 3:
+                image, mask, points = data
+                return TF.rotate(image, angle, interpolation=TF.InterpolationMode.BILINEAR), TF.rotate(mask, angle, interpolation=TF.InterpolationMode.NEAREST), TF.rotate(points, angle, interpolation=TF.InterpolationMode.NEAREST)
+            else:
+                image, mask = data
+                return TF.rotate(image, angle, interpolation=TF.InterpolationMode.BILINEAR), TF.rotate(mask, angle, interpolation=TF.InterpolationMode.NEAREST)
+        return data
 
 
 class myNormalize:
@@ -430,17 +452,24 @@ class myNormalize:
             else:
                 self.mean = 85.2134
                 self.std = 20.1582
-            
+        else:
+            self.mean = 127.5
+            self.std = 1.0
+
     def __call__(self, data):
         if len(data) == 3:
             img, msk, pnt = data
-            img_normalized = (img-self.mean)/self.std
-            img_normalized = ((img_normalized - np.min(img_normalized)) 
-                                / (np.max(img_normalized)-np.min(img_normalized))) * 255.
+            img_normalized = (img - self.mean) / self.std
+            min_val = np.min(img_normalized)
+            max_val = np.max(img_normalized)
+            if max_val - min_val > 1e-5:
+                img_normalized = ((img_normalized - min_val) / (max_val - min_val)) * 255.
             return img_normalized, msk, pnt
         else: 
             img, msk = data
-            img_normalized = (img-self.mean)/self.std
-            img_normalized = ((img_normalized - np.min(img_normalized)) 
-                                / (np.max(img_normalized)-np.min(img_normalized))) * 255.
+            img_normalized = (img - self.mean) / self.std
+            min_val = np.min(img_normalized)
+            max_val = np.max(img_normalized)
+            if max_val - min_val > 1e-5:
+                img_normalized = ((img_normalized - min_val) / (max_val - min_val)) * 255.
             return img_normalized, msk

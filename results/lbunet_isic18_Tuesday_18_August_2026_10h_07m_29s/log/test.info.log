@@ -1,0 +1,64 @@
+2026-08-18 10:48:19 - #----------Config info----------#
+2026-08-18 10:48:19 - network: lbunet,
+2026-08-18 10:48:19 - model_config: {'num_classes': 1, 'input_channels': 3, 'c_list': [16, 24, 32, 48, 64, 96], 'bridge': True, 'gt_ds': True},
+2026-08-18 10:48:19 - datasets: isic18,
+2026-08-18 10:48:19 - data_path: ./data/isic2018/,
+2026-08-18 10:48:19 - criterion: GT_BceDiceLoss(
+  (bcedice): BceDiceLoss(
+    (bce): BCELoss()
+    (dice): DiceLoss()
+  )
+  (bcedice2): BceDiceLoss(
+    (bce): BCELoss()
+    (dice): DiceLoss()
+  )
+),
+2026-08-18 10:48:19 - pretrained_path: ./pre_trained/,
+2026-08-18 10:48:19 - num_classes: 1,
+2026-08-18 10:48:19 - input_size_h: 256,
+2026-08-18 10:48:19 - input_size_w: 256,
+2026-08-18 10:48:19 - input_channels: 3,
+2026-08-18 10:48:19 - distributed: False,
+2026-08-18 10:48:19 - local_rank: -1,
+2026-08-18 10:48:19 - num_workers: 2,
+2026-08-18 10:48:19 - seed: 42,
+2026-08-18 10:48:19 - world_size: None,
+2026-08-18 10:48:19 - rank: None,
+2026-08-18 10:48:19 - amp: True,
+2026-08-18 10:48:19 - gpu_id: 0,
+2026-08-18 10:48:19 - batch_size: 8,
+2026-08-18 10:48:19 - epochs: 60,
+2026-08-18 10:48:19 - work_dir: results\lbunet_isic18_Tuesday_18_August_2026_10h_07m_29s/,
+2026-08-18 10:48:19 - print_interval: 20,
+2026-08-18 10:48:19 - val_interval: 1,
+2026-08-18 10:48:19 - save_interval: 20,
+2026-08-18 10:48:19 - threshold: 0.5,
+2026-08-18 10:48:19 - train_transformer: Compose(
+    <utils.myNormalize object at 0x000001E778280FB0>
+    <utils.myToTensor object at 0x000001E7782810D0>
+    <utils.myRandomHorizontalFlip object at 0x000001E7782811F0>
+    <utils.myRandomVerticalFlip object at 0x000001E778281400>
+    <utils.myRandomRotation object at 0x000001E778C09580>
+    <utils.myResize object at 0x000001E778DFD2B0>
+),
+2026-08-18 10:48:19 - test_transformer: Compose(
+    <utils.myNormalize object at 0x000001E778E3CB90>
+    <utils.myToTensor object at 0x000001E778E3CBC0>
+    <utils.myResize object at 0x000001E778E3CBF0>
+),
+2026-08-18 10:48:19 - opt: AdamW,
+2026-08-18 10:48:19 - lr: 0.001,
+2026-08-18 10:48:19 - betas: (0.9, 0.999),
+2026-08-18 10:48:19 - eps: 1e-08,
+2026-08-18 10:48:19 - weight_decay: 0.0001,
+2026-08-18 10:48:19 - amsgrad: False,
+2026-08-18 10:48:19 - sch: WP_CosineLR,
+2026-08-18 10:48:19 - warm_up_epochs: 5,
+2026-08-18 10:53:43 - 
+#====================== TEST EVALUATION RESULTS ======================#
+Pixel Accuracy : 94.13% (0.9413)
+Dice / F1 Score: 87.69% (0.8769)
+mIoU (Jaccard) : 79.33% (0.7933)
+Sensitivity    : 85.83% (0.8583)
+Specificity    : 96.80% (0.9680)
+#=====================================================================#

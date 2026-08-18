@@ -1,9 +1,15 @@
+import math
 import torch
 from torch import nn
 import torch.nn.functional as F
 
-from timm.models.layers import trunc_normal_
-import math
+try:
+    from timm.layers import trunc_normal_
+except ImportError:
+    try:
+        from timm.models.layers import trunc_normal_
+    except ImportError:
+        from torch.nn.init import trunc_normal_
 
 
 class LayerNorm(nn.Module):
